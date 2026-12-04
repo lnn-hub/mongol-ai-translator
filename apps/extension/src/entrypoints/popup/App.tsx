@@ -4,7 +4,7 @@ import { browser } from 'wxt/browser';
 import { toggleTranslate } from '@/lib/inject';
 import { INACTIVE_STATUS, type PageStatus, type StatusMessage } from '@/lib/messages';
 import { statusText } from '@/lib/status';
-import { domainItem } from '@/lib/storage';
+import { DISPLAY_MODES, type DisplayMode, displayModeItem, domainItem } from '@/lib/storage';
 
 async function activeTabId(): Promise<number | undefined> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -29,6 +29,7 @@ async function loadStatus(): Promise<PageStatus> {
 
 export function App() {
   const [domain, setDomain] = useState<Domain>('general');
+  const [mode, setMode] = useState<DisplayMode>('below');
   const [status, setStatus] = useState<PageStatus>(INACTIVE_STATUS);
   const [error, setError] = useState('');
 
@@ -39,26 +40,35 @@ export function App() {
   // Ask the page for its state now and every second while the popup is open.
   useEffect(() => {
     void domainItem.getValue().then(setDomain);
+    void displayModeItem.getValue().then(setMode);
     refresh();
     const timer = setInterval(refresh, 1000);
     return () => clearInterval(timer);
   }, [refresh]);
 
-  async function changeDomain(value: Domain) {
-    setDomain(value);
-    await domainItem.setValue(value);
-  }
-
-  async function onToggle() {
+  /** Runs the content script once (on/off), or twice to restart it with new settings. */
+  async function toggle(times: 1 | 2) {
     setError('');
     const id = await activeTabId();
     if (id == null) return;
     try {
-      await toggleTranslate(id);
+      for (let i = 0; i < times; i++) await toggleTranslate(id);
       refresh();
     } catch {
       setError('Энэ хуудсыг орчуулах боломжгүй (жишээ нь chrome:// хуудас).');
     }
+  }
+
+  async function changeDomain(value: Domain) {
+    setDomain(value);
+    await domainItem.setValue(value);
+    if (status.active) await toggle(2);
+  }
+
+  async function changeMode(value: DisplayMode) {
+    setMode(value);
+    await displayModeItem.setValue(value);
+    if (status.active) await toggle(2);
   }
 
   const line = statusText(status);
@@ -79,7 +89,18 @@ export function App() {
         </select>
       </label>
 
-      <button className={status.active ? 'secondary' : 'primary'} onClick={() => void onToggle()}>
+      <label className="field">
+        <span>Харуулах хэлбэр</span>
+        <select value={mode} onChange={(e) => void changeMode(e.target.value as DisplayMode)}>
+          {DISPLAY_MODES.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <button className={status.active ? 'secondary' : 'primary'} onClick={() => void toggle(1)}>
         {status.active ? 'Орчуулгыг арилгах' : 'Энэ хуудсыг орчуулах'}
       </button>
 

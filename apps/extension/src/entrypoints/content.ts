@@ -2,7 +2,8 @@ import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { blockText, collectBlocks, TRANSLATION_CLASS } from '@/lib/dom/extract';
 import { makeBatches } from '@/lib/batch';
-import { domainItem } from '@/lib/storage';
+import { hideOriginal, ORIGINAL_CLASS, restoreOriginals } from '@/lib/dom/replace';
+import { displayModeItem, domainItem } from '@/lib/storage';
 import {
   INACTIVE_STATUS,
   type PageStatus,
@@ -26,6 +27,17 @@ const CSS = `
   line-height: 1.5 !important;
 }
 .${TRANSLATION_CLASS}.mnt-loading { opacity: 0.5 !important; }
+.${TRANSLATION_CLASS}.mnt-inline {
+  display: inline !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: inherit !important;
+  font-size: inherit !important;
+  font-weight: inherit !important;
+  line-height: inherit !important;
+}
+.${ORIGINAL_CLASS} { display: none !important; }
 #${TOAST_ID} {
   position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
   max-width: 320px; padding: 10px 14px; border-radius: 8px;
@@ -74,11 +86,12 @@ function toast(text: string, ms = 4000) {
 
 function removeAll() {
   document.querySelectorAll(`.${TRANSLATION_CLASS}`).forEach((n) => n.remove());
+  restoreOriginals(document.body);
   document.getElementById(STYLE_ID)?.remove();
 }
 
 async function start(): Promise<State> {
-  const domain = await domainItem.getValue();
+  const [domain, mode] = await Promise.all([domainItem.getValue(), displayModeItem.getValue()]);
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = CSS;
@@ -116,6 +129,11 @@ async function start(): Promise<State> {
       holders.forEach((h, i) => {
         h.textContent = res.translations[i] ?? '';
         h.classList.remove('mnt-loading');
+        if (mode === 'replace') {
+          h.classList.add('mnt-inline');
+          h.title = req.texts[i] ?? ''; // show the original on hover
+          hideOriginal(batch[i]!);
+        }
       });
       translated += batch.length;
       lastError = undefined;
@@ -174,7 +192,9 @@ async function start(): Promise<State> {
   const mo = new MutationObserver((muts) => {
     const ours = muts.every((m) =>
       [...m.addedNodes].every(
-        (n) => n instanceof Element && n.classList.contains(TRANSLATION_CLASS),
+        (n) =>
+          n instanceof Element &&
+          (n.classList.contains(TRANSLATION_CLASS) || n.classList.contains(ORIGINAL_CLASS)),
       ),
     );
     if (ours) return;
