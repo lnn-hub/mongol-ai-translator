@@ -1,5 +1,7 @@
-import { defineConfig } from 'vitest/config';
+import { defineProject } from 'vitest/config';
+import { WxtVitest } from 'wxt/testing/vitest-plugin';
 
-export default defineConfig({
-  test: { environment: 'jsdom', include: ['tests/**/*.test.ts'] },
+export default defineProject({
+  plugins: [WxtVitest()],
+  test: { name: 'extension', environment: 'jsdom' },
 });

@@ -1,9 +1,9 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { collectBlocks, cleanText, TRANSLATION_CLASS } from '@/lib/extract';
+import { collectBlocks, cleanText, TRANSLATION_CLASS } from '@/lib/dom/extract';
 import { makeBatches } from '@/lib/batch';
-import { domainItem } from '@/lib/settings';
-import type { TranslateRequest, TranslateResponse } from '@/lib/messages';
+import { domainItem } from '@/lib/storage';
+import type { TranslateMessage, TranslateResult } from '@/lib/messages';
 
 const STYLE_ID = 'mnt-style';
 const TOAST_ID = 'mnt-toast';
@@ -41,6 +41,8 @@ declare global {
   }
 }
 
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
 function toast(text: string, ms = 4000) {
   let el = document.getElementById(TOAST_ID);
   if (!el) {
@@ -49,8 +51,8 @@ function toast(text: string, ms = 4000) {
     document.body.appendChild(el);
   }
   el.textContent = text;
-  clearTimeout((el as any)._t);
-  (el as any)._t = setTimeout(() => el?.remove(), ms);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el?.remove(), ms);
 }
 
 function removeAll() {
@@ -81,17 +83,17 @@ async function start(): Promise<State> {
       el.appendChild(h);
       return h;
     });
-    const req: TranslateRequest = {
+    const req: TranslateMessage = {
       type: 'translate',
       domain,
       texts: batch.map((el) => cleanText(el.textContent ?? '').replace(/…$/, '')),
     };
     try {
-      const res: TranslateResponse = await browser.runtime.sendMessage(req);
+      const res: TranslateResult = await browser.runtime.sendMessage(req);
       if (stopped) return;
       if (!res?.ok) throw new Error(res?.error ?? 'Тодорхойгүй алдаа');
       holders.forEach((h, i) => {
-        h.textContent = res.translations[i];
+        h.textContent = res.translations[i] ?? '';
         h.classList.remove('mnt-loading');
       });
     } catch (e) {
@@ -111,7 +113,7 @@ async function start(): Promise<State> {
     if (stopped) return;
     while (running < MAX_PARALLEL && queue.length > 0) {
       const items = queue.splice(0, queue.length);
-      const [first, ...rest] = makeBatches(items, (el) => el.textContent ?? '');
+      const [first = [], ...rest] = makeBatches(items, (el) => el.textContent ?? '');
       queue.unshift(...rest.flat());
       void send(first);
     }
@@ -146,7 +148,9 @@ async function start(): Promise<State> {
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   const mo = new MutationObserver((muts) => {
     const ours = muts.every((m) =>
-      [...m.addedNodes].every((n) => n instanceof Element && n.classList.contains(TRANSLATION_CLASS)),
+      [...m.addedNodes].every(
+        (n) => n instanceof Element && n.classList.contains(TRANSLATION_CLASS),
+      ),
     );
     if (ours) return;
     clearTimeout(scanTimer);

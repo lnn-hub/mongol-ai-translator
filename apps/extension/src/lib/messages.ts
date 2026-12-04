@@ -1,4 +1,10 @@
-import type { Domain } from './prompts';
+import type { Domain } from '@mnt/shared';
 
-export type TranslateRequest = { type: 'translate'; texts: string[]; domain: Domain };
-export type TranslateResponse = { ok: true; translations: string[] } | { ok: false; error: string };
+/** Message from the content script to the background script. */
+export interface TranslateMessage {
+  type: 'translate';
+  texts: string[];
+  domain: Domain;
+}
+
+export type TranslateResult = { ok: true; translations: string[] } | { ok: false; error: string };

@@ -3,10 +3,28 @@ export const TRANSLATION_CLASS = 'mnt-translation';
 const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, figcaption, dt, dd';
 
 const SKIP_SELECTOR = [
-  'nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript', 'code', 'pre',
-  'textarea', 'button', 'select', 'svg', '[contenteditable=""]', '[contenteditable="true"]',
-  '[aria-hidden="true"]', '[hidden]', '[role="navigation"]', '[role="banner"]',
-  '[role="contentinfo"]', '[role="menu"]', `.${TRANSLATION_CLASS}`,
+  'nav',
+  'header',
+  'footer',
+  'aside',
+  'script',
+  'style',
+  'noscript',
+  'code',
+  'pre',
+  'textarea',
+  'button',
+  'select',
+  'svg',
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+  '[aria-hidden="true"]',
+  '[hidden]',
+  '[role="navigation"]',
+  '[role="banner"]',
+  '[role="contentinfo"]',
+  '[role="menu"]',
+  `.${TRANSLATION_CLASS}`,
 ].join(',');
 
 export function cleanText(s: string): string {
