@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { collectBlocks, cleanText, TRANSLATION_CLASS } from '@/lib/dom/extract';
+import { blockText, collectBlocks, TRANSLATION_CLASS } from '@/lib/dom/extract';
 import { makeBatches } from '@/lib/batch';
 import { domainItem } from '@/lib/storage';
 import type { TranslateMessage, TranslateResult } from '@/lib/messages';
@@ -86,7 +86,7 @@ async function start(): Promise<State> {
     const req: TranslateMessage = {
       type: 'translate',
       domain,
-      texts: batch.map((el) => cleanText(el.textContent ?? '').replace(/…$/, '')),
+      texts: batch.map(blockText),
     };
     try {
       const res: TranslateResult = await browser.runtime.sendMessage(req);
@@ -113,7 +113,7 @@ async function start(): Promise<State> {
     if (stopped) return;
     while (running < MAX_PARALLEL && queue.length > 0) {
       const items = queue.splice(0, queue.length);
-      const [first = [], ...rest] = makeBatches(items, (el) => el.textContent ?? '');
+      const [first = [], ...rest] = makeBatches(items, blockText);
       queue.unshift(...rest.flat());
       void send(first);
     }
