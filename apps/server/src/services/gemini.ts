@@ -1,12 +1,16 @@
-import { systemPrompt, type Domain } from './prompts';
+import { systemPrompt, type Domain } from '@mnt/shared';
+import { HttpError } from '../lib/errors';
 
-export interface GeminiOptions {
-  apiKey: string;
-  model: string;
-  domain: Domain;
+const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+export interface TranslationModel {
+  translate(texts: string[], domain: Domain): Promise<string[]>;
 }
 
-export class TranslateError extends Error {}
+/** The model answered, but the answer is not usable (bad JSON, wrong length). */
+export class BadModelOutputError extends Error {
+  override name = 'BadModelOutputError';
+}
 
 export function buildRequestBody(texts: string[], domain: Domain) {
   return {
@@ -20,79 +24,94 @@ export function buildRequestBody(texts: string[], domain: Domain) {
   };
 }
 
+interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+}
+
+interface GeminiResponse {
+  candidates?: { content?: { parts?: GeminiPart[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+}
+
 /** Reads the model answer and checks it is a string array of the right length. */
-export function parseTranslations(data: any, expected: number): string[] {
-  const parts: any[] = data?.candidates?.[0]?.content?.parts ?? [];
-  const text = parts
+export function parseTranslations(data: GeminiResponse, expected: number): string[] {
+  const candidate = data.candidates?.[0];
+  const text = (candidate?.content?.parts ?? [])
     .filter((p) => typeof p.text === 'string' && !p.thought)
     .map((p) => p.text)
     .join('');
   if (!text) {
-    const reason = data?.candidates?.[0]?.finishReason ?? data?.promptFeedback?.blockReason;
-    throw new TranslateError(`Хариу хоосон ирлээ${reason ? ` (${reason})` : ''}`);
+    const reason = candidate?.finishReason ?? data.promptFeedback?.blockReason ?? 'unknown';
+    throw new BadModelOutputError(`Empty answer (${reason})`);
   }
   let arr: unknown;
   try {
     arr = JSON.parse(text);
   } catch {
-    throw new TranslateError('Хариу JSON биш байна');
+    throw new BadModelOutputError('Answer is not valid JSON');
   }
   if (!Array.isArray(arr) || !arr.every((s) => typeof s === 'string')) {
-    throw new TranslateError('Хариу мөрийн массив биш байна');
+    throw new BadModelOutputError('Answer is not an array of strings');
   }
   if (arr.length !== expected) {
-    throw new TranslateError(`Тоо таарахгүй байна: ${arr.length}/${expected}`);
+    throw new BadModelOutputError(`Expected ${expected} items, got ${arr.length}`);
   }
   return arr;
 }
 
-export function friendlyHttpError(status: number, body: string): string {
-  if (status === 400 && /API key/i.test(body)) return 'API key буруу байна. Тохиргоогоо шалгана уу.';
-  if (status === 401 || status === 403) return 'API key-д эрх алга. Тохиргоогоо шалгана уу.';
-  if (status === 404) return 'Загвар (model) олдсонгүй. Тохиргоонд model-ийн нэрийг шалгана уу.';
-  if (status === 429) return 'Хэт олон хүсэлт (rate limit). Түр хүлээгээд дахин оролдоно уу.';
-  return `Gemini алдаа ${status}: ${body.slice(0, 200)}`;
-}
-
-type FetchFn = typeof fetch;
-
-async function callOnce(texts: string[], opts: GeminiOptions, fetchFn: FetchFn): Promise<string[]> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model)}:generateContent`;
-  const res = await fetchFn(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': opts.apiKey },
-    body: JSON.stringify(buildRequestBody(texts, opts.domain)),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    // HTTP errors are not fixed by splitting, so mark them as final.
-    const err = new TranslateError(friendlyHttpError(res.status, body));
-    (err as any).fatal = true;
-    throw err;
+/** Maps a Gemini HTTP error to an error we can send to the client. */
+export function upstreamError(status: number): HttpError {
+  if (status === 429) {
+    return new HttpError(503, 'UPSTREAM_BUSY', 'Translation service is busy. Try again later.');
   }
-  return parseTranslations(await res.json(), texts.length);
+  return new HttpError(502, 'UPSTREAM_ERROR', `Translation service error (${status}).`);
 }
 
-/**
- * Translates a batch. If the model returns a bad answer for a batch,
- * it splits the batch in two and tries again, down to single items.
- */
-export async function translateTexts(
-  texts: string[],
-  opts: GeminiOptions,
-  fetchFn: FetchFn = fetch,
-): Promise<string[]> {
-  if (texts.length === 0) return [];
-  if (!opts.apiKey) throw new TranslateError('Gemini API key оруулаагүй байна. Тохиргоо руу орно уу.');
-  try {
-    return await callOnce(texts, opts, fetchFn);
-  } catch (e) {
-    if ((e as any).fatal || texts.length === 1) throw e;
-    const mid = Math.ceil(texts.length / 2);
-    const [a, b] = await Promise.all([
-      translateTexts(texts.slice(0, mid), opts, fetchFn),
-      translateTexts(texts.slice(mid), opts, fetchFn),
-    ]);
-    return [...a, ...b];
+export interface GeminiOptions {
+  apiKey: string;
+  model: string;
+  fetchFn?: typeof fetch;
+}
+
+export class GeminiClient implements TranslationModel {
+  private readonly fetchFn: typeof fetch;
+
+  constructor(private readonly opts: GeminiOptions) {
+    this.fetchFn = opts.fetchFn ?? fetch;
+  }
+
+  /**
+   * Translates a batch. If the model gives a bad answer, the batch is split
+   * in two and tried again, down to single items.
+   */
+  async translate(texts: string[], domain: Domain): Promise<string[]> {
+    if (texts.length === 0) return [];
+    try {
+      return await this.callOnce(texts, domain);
+    } catch (e) {
+      if (!(e instanceof BadModelOutputError) || texts.length === 1) throw e;
+      const mid = Math.ceil(texts.length / 2);
+      const [a, b] = await Promise.all([
+        this.translate(texts.slice(0, mid), domain),
+        this.translate(texts.slice(mid), domain),
+      ]);
+      return [...a, ...b];
+    }
+  }
+
+  private async callOnce(texts: string[], domain: Domain): Promise<string[]> {
+    const url = `${API_BASE}/${encodeURIComponent(this.opts.model)}:generateContent`;
+    const res = await this.fetchFn(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.opts.apiKey },
+      body: JSON.stringify(buildRequestBody(texts, domain)),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      console.error(`[gemini] HTTP ${res.status}: ${body.slice(0, 500)}`);
+      throw upstreamError(res.status);
+    }
+    return parseTranslations((await res.json()) as GeminiResponse, texts.length);
   }
 }
