@@ -26,6 +26,10 @@ const DOMAIN_RULES: Record<Domain, string> = {
 - When a term has no standard Mongolian equivalent, give the Mongolian term followed by the English term in brackets.`,
 };
 
+export function isDomain(value: unknown): value is Domain {
+  return typeof value === 'string' && DOMAINS.some((d) => d.id === value);
+}
+
 export function systemPrompt(domain: Domain): string {
-  return `${BASE}\n${DOMAIN_RULES[domain] ?? DOMAIN_RULES.general}`;
+  return `${BASE}\n${DOMAIN_RULES[domain]}`;
 }
