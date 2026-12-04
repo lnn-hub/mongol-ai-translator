@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: {
     name: 'Mongol AI Translator',
     description: 'AI translation to Mongolian, shown under each paragraph.',
-    permissions: ['storage', 'activeTab', 'scripting'],
+    permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
     host_permissions: [`${new URL(apiUrl).origin}/*`],
     commands: {
       'toggle-translate': {
