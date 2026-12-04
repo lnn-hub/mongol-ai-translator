@@ -80,6 +80,26 @@ select {
   filter: brightness(1.1);
 }
 
+.secondary {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary:hover {
+  border-color: var(--muted);
+}
+
+.status {
+  margin: 0;
+  font-size: 13px;
+}
+
 .error {
   margin: 0;
   color: var(--error);

@@ -3,7 +3,12 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { blockText, collectBlocks, TRANSLATION_CLASS } from '@/lib/dom/extract';
 import { makeBatches } from '@/lib/batch';
 import { domainItem } from '@/lib/storage';
-import type { TranslateMessage, TranslateResult } from '@/lib/messages';
+import {
+  INACTIVE_STATUS,
+  type PageStatus,
+  type TranslateMessage,
+  type TranslateResult,
+} from '@/lib/messages';
 
 const STYLE_ID = 'mnt-style';
 const TOAST_ID = 'mnt-toast';
@@ -33,12 +38,24 @@ const CSS = `
 
 interface State {
   stop: () => void;
+  status: () => PageStatus;
 }
 
 declare global {
   interface Window {
     __mntState?: State;
+    __mntListening?: boolean;
   }
+}
+
+/** Answers the popup. Added only once, even when the script runs many times. */
+function listenForStatus() {
+  if (window.__mntListening) return;
+  window.__mntListening = true;
+  browser.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
+    if (msg?.type !== 'status') return;
+    sendResponse(window.__mntState?.status() ?? INACTIVE_STATUS);
+  });
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,10 +89,14 @@ async function start(): Promise<State> {
   let running = 0;
   let stopped = false;
   let shownError = false;
+  let translated = 0;
+  let pending = 0;
+  let lastError: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function send(batch: HTMLElement[]) {
     running++;
+    pending += batch.length;
     const holders = batch.map((el) => {
       const h = document.createElement('span');
       h.className = `${TRANSLATION_CLASS} mnt-loading`;
@@ -96,14 +117,18 @@ async function start(): Promise<State> {
         h.textContent = res.translations[i] ?? '';
         h.classList.remove('mnt-loading');
       });
+      translated += batch.length;
+      lastError = undefined;
     } catch (e) {
       holders.forEach((h) => h.remove());
       batch.forEach((el) => seen.delete(el)); // allow retry later
+      lastError = e instanceof Error ? e.message : String(e);
       if (!shownError) {
         shownError = true;
-        toast(`Орчуулга амжилтгүй: ${e instanceof Error ? e.message : e}`, 8000);
+        toast(`Орчуулга амжилтгүй: ${lastError}`, 8000);
       }
     } finally {
+      pending -= batch.length;
       running--;
       flush();
     }
@@ -170,19 +195,21 @@ async function start(): Promise<State> {
       clearTimeout(scanTimer);
       removeAll();
     },
+    status: () => ({ active: true, translated, pending, error: lastError }),
   };
 }
 
 export default defineContentScript({
   registration: 'runtime',
   async main() {
+    listenForStatus();
     if (window.__mntState) {
       window.__mntState.stop();
       window.__mntState = undefined;
       toast('Орчуулгыг арилгалаа', 1500);
       return;
     }
-    window.__mntState = { stop: () => {} }; // block double start
+    window.__mntState = { stop: () => {}, status: () => ({ ...INACTIVE_STATUS, active: true }) }; // block double start
     window.__mntState = await start();
   },
 });
