@@ -6,14 +6,21 @@ import { Translator } from './services/translator';
 
 const config = loadConfig();
 
-const model = new GeminiClient({ apiKey: config.GEMINI_API_KEY, model: config.GEMINI_MODEL });
+const models = [
+  config.GEMINI_MODEL,
+  ...config.GEMINI_FALLBACK_MODELS.filter((m) => m !== config.GEMINI_MODEL),
+];
+const model = new GeminiClient({
+  apiKey: config.GEMINI_API_KEY,
+  models,
+  timeoutMs: config.GEMINI_TIMEOUT_MS,
+  deadlineMs: config.GEMINI_DEADLINE_MS,
+});
 const cache = new MemoryCache(config.CACHE_MAX_ENTRIES);
 const translator = new Translator(model, cache, config.GEMINI_MODEL);
 
 const server = createApp({ config, translator }).listen(config.PORT, () => {
-  console.log(
-    `Server listening on http://localhost:${config.PORT} (model: ${config.GEMINI_MODEL})`,
-  );
+  console.log(`Server listening on http://localhost:${config.PORT} (models: ${models.join(', ')})`);
 });
 
 function shutdown(signal: string) {

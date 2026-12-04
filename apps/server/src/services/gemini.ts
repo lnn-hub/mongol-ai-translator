@@ -60,25 +60,51 @@ export function parseTranslations(data: GeminiResponse, expected: number): strin
   return arr;
 }
 
+/** 0 means a network error or a timeout (no HTTP answer). */
+const BUSY_STATUSES = new Set([0, 429, 500, 503, 504]);
+
 /** Maps a Gemini HTTP error to an error we can send to the client. */
 export function upstreamError(status: number): HttpError {
-  if (status === 429) {
+  if (BUSY_STATUSES.has(status)) {
     return new HttpError(503, 'UPSTREAM_BUSY', 'Translation service is busy. Try again later.');
   }
   return new HttpError(502, 'UPSTREAM_ERROR', `Translation service error (${status}).`);
 }
 
+/** Gemini did not answer with 2xx. */
+class GeminiHttpError extends Error {
+  override name = 'GeminiHttpError';
+  constructor(readonly status: number) {
+    super(`Gemini HTTP ${status}`);
+  }
+}
+
 export interface GeminiOptions {
   apiKey: string;
-  model: string;
+  /** Models to try in order. The first one is the main model, the rest are fallbacks. */
+  models: string[];
   fetchFn?: typeof fetch;
+  /** Time limit for one request to Gemini. */
+  timeoutMs?: number;
+  /** Time limit for all tries together. No new try starts after this. */
+  deadlineMs?: number;
+  /** Extra tries for the same model when Gemini is busy. */
+  retries?: number;
+  /** First wait before a retry. It doubles each time. */
+  retryDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class GeminiClient implements TranslationModel {
   private readonly fetchFn: typeof fetch;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(private readonly opts: GeminiOptions) {
+    if (opts.models.length === 0) throw new Error('GeminiClient needs at least one model');
     this.fetchFn = opts.fetchFn ?? fetch;
+    this.sleep = opts.sleep ?? defaultSleep;
   }
 
   /**
@@ -100,17 +126,49 @@ export class GeminiClient implements TranslationModel {
     }
   }
 
+  /**
+   * Tries each model in order. When a model is busy it waits and tries again,
+   * then moves to the next model. Errors like a bad API key stop at once.
+   */
   private async callOnce(texts: string[], domain: Domain): Promise<string[]> {
-    const url = `${API_BASE}/${encodeURIComponent(this.opts.model)}:generateContent`;
-    const res = await this.fetchFn(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.opts.apiKey },
-      body: JSON.stringify(buildRequestBody(texts, domain)),
-    });
+    const { retries = 1, retryDelayMs = 500, deadlineMs = 45_000 } = this.opts;
+    const start = Date.now();
+    let lastStatus = 0;
+    for (const model of this.opts.models) {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        if (Date.now() - start >= deadlineMs) throw upstreamError(lastStatus);
+        if (attempt > 0) await this.sleep(retryDelayMs * 2 ** (attempt - 1));
+        try {
+          return await this.request(model, texts, domain);
+        } catch (e) {
+          if (!(e instanceof GeminiHttpError)) throw e;
+          lastStatus = e.status;
+          if (e.status === 404) break; // model not available: try the next model
+          if (!BUSY_STATUSES.has(e.status)) throw upstreamError(e.status);
+        }
+      }
+    }
+    throw upstreamError(lastStatus);
+  }
+
+  private async request(model: string, texts: string[], domain: Domain): Promise<string[]> {
+    const url = `${API_BASE}/${encodeURIComponent(model)}:generateContent`;
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': this.opts.apiKey },
+        body: JSON.stringify(buildRequestBody(texts, domain)),
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+      });
+    } catch (e) {
+      console.error(`[gemini] ${model}: no answer (${e instanceof Error ? e.name : e})`);
+      throw new GeminiHttpError(0);
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      console.error(`[gemini] HTTP ${res.status}: ${body.slice(0, 500)}`);
-      throw upstreamError(res.status);
+      console.error(`[gemini] ${model}: HTTP ${res.status}: ${body.slice(0, 300)}`);
+      throw new GeminiHttpError(res.status);
     }
     return parseTranslations((await res.json()) as GeminiResponse, texts.length);
   }

@@ -6,6 +6,13 @@ describe('loadConfig', () => {
     const c = loadConfig({ GEMINI_API_KEY: 'k' });
     expect(c.PORT).toBe(8787);
     expect(c.CORS_ORIGINS).toEqual([]);
+    expect(c.GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
+    expect(c.GEMINI_FALLBACK_MODELS).toEqual(['gemini-3.8-flash', 'gemini-3.7-flash']);
+  });
+
+  it('parses the fallback model list', () => {
+    const c = loadConfig({ GEMINI_API_KEY: 'k', GEMINI_FALLBACK_MODELS: ' a , b,' });
+    expect(c.GEMINI_FALLBACK_MODELS).toEqual(['a', 'b']);
   });
 
   it('parses values', () => {
