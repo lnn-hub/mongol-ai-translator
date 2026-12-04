@@ -1,9 +1,8 @@
+import { type Lang, t } from './i18n';
 import type { PageStatus } from './messages';
 
-/** Short Mongolian line for the popup, or '' when there is nothing to say. */
-export function statusText(s: PageStatus): string {
+/** Short line for the popup, or '' when there is nothing to say. */
+export function statusText(s: PageStatus, lang: Lang): string {
   if (!s.active) return '';
-  const parts = [`Орчуулсан: ${s.translated}`];
-  if (s.pending > 0) parts.push(`орчуулж байна: ${s.pending}`);
-  return parts.join(' · ');
+  return t(lang).status(s.translated, s.pending);
 }

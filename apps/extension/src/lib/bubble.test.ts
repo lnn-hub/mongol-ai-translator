@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { showBubble } from './bubble';
+import { type BubbleState, showBubble as show } from './bubble';
+import { t } from './i18n';
+
+const labels = t('mn').bubble;
+type WithoutLabels<T> = T extends unknown ? Omit<T, 'labels'> : never;
+const showBubble = (s: WithoutLabels<BubbleState>) => show({ ...s, labels } as BubbleState);
 
 const host = () => document.getElementById('mnt-bubble-host');
 const shadow = () => host()!.shadowRoot!;

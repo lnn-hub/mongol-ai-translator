@@ -3,7 +3,8 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { blockText, collectBlocks, TRANSLATION_CLASS } from '@/lib/dom/extract';
 import { makeBatches } from '@/lib/batch';
 import { hideOriginal, ORIGINAL_CLASS, restoreOriginals } from '@/lib/dom/replace';
-import { displayModeItem, domainItem } from '@/lib/storage';
+import { displayModeItem, domainItem, uiLangItem } from '@/lib/storage';
+import { t } from '@/lib/i18n';
 import {
   INACTIVE_STATUS,
   type PageStatus,
@@ -91,7 +92,12 @@ function removeAll() {
 }
 
 async function start(): Promise<State> {
-  const [domain, mode] = await Promise.all([domainItem.getValue(), displayModeItem.getValue()]);
+  const [domain, mode, lang] = await Promise.all([
+    domainItem.getValue(),
+    displayModeItem.getValue(),
+    uiLangItem.getValue(),
+  ]);
+  const m = t(lang);
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = CSS;
@@ -125,7 +131,7 @@ async function start(): Promise<State> {
     try {
       const res: TranslateResult = await browser.runtime.sendMessage(req);
       if (stopped) return;
-      if (!res?.ok) throw new Error(res?.error ?? 'Тодорхойгүй алдаа');
+      if (!res?.ok) throw new Error(res?.error ?? m.errors.unknown);
       holders.forEach((h, i) => {
         h.textContent = res.translations[i] ?? '';
         h.classList.remove('mnt-loading');
@@ -143,7 +149,7 @@ async function start(): Promise<State> {
       lastError = e instanceof Error ? e.message : String(e);
       if (!shownError) {
         shownError = true;
-        toast(`Орчуулга амжилтгүй: ${lastError}`, 8000);
+        toast(m.toastFailed(lastError), 8000);
       }
     } finally {
       pending -= batch.length;
@@ -204,7 +210,7 @@ async function start(): Promise<State> {
 
   scan();
   mo.observe(document.body, { childList: true, subtree: true });
-  toast('Орчуулж байна… (дахин дарвал орчуулгыг арилгана)', 2500);
+  toast(m.toastStarted, 2500);
 
   return {
     stop() {
@@ -226,7 +232,7 @@ export default defineContentScript({
     if (window.__mntState) {
       window.__mntState.stop();
       window.__mntState = undefined;
-      toast('Орчуулгыг арилгалаа', 1500);
+      toast(t(await uiLangItem.getValue()).toastRemoved, 1500);
       return;
     }
     window.__mntState = { stop: () => {}, status: () => ({ ...INACTIVE_STATUS, active: true }) }; // block double start

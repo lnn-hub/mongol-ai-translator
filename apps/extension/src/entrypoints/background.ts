@@ -2,10 +2,11 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { LIMITS } from '@mnt/shared';
 import { translate } from '@/lib/api';
+import { errorText, t } from '@/lib/i18n';
 import { type BubbleState, showBubble } from '@/lib/bubble';
 import { toggleTranslate } from '@/lib/inject';
 import type { TranslateMessage, TranslateResult } from '@/lib/messages';
-import { domainItem } from '@/lib/storage';
+import { domainItem, uiLangItem } from '@/lib/storage';
 
 const MENU_ID = 'translate-selection';
 
@@ -13,7 +14,7 @@ async function handleTranslate(msg: TranslateMessage): Promise<TranslateResult> 
   try {
     return { ok: true, translations: await translate(msg.texts, msg.domain) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: errorText(await uiLangItem.getValue(), e) };
   }
 }
 
@@ -21,32 +22,40 @@ async function handleTranslate(msg: TranslateMessage): Promise<TranslateResult> 
 async function translateSelection(tabId: number, frameId: number, selection: string) {
   const original = selection.trim().slice(0, LIMITS.maxTextLength);
   if (!original) return;
+  const lang = await uiLangItem.getValue();
+  const labels = t(lang).bubble;
   const target = { tabId, frameIds: [frameId] };
   const show = (state: BubbleState) =>
     browser.scripting.executeScript({ target, func: showBubble, args: [state] });
 
   try {
-    await show({ status: 'loading', original });
+    await show({ status: 'loading', original, labels });
   } catch {
     return; // pages like chrome:// do not allow scripts
   }
   try {
     const [text = ''] = await translate([original], await domainItem.getValue());
-    await show({ status: 'done', original, text });
+    await show({ status: 'done', original, text, labels });
   } catch (e) {
-    await show({ status: 'error', original, text: e instanceof Error ? e.message : String(e) });
+    await show({ status: 'error', original, text: errorText(lang, e), labels });
   }
 }
 
+async function createMenu() {
+  await browser.contextMenus.removeAll();
+  browser.contextMenus.create({
+    id: MENU_ID,
+    title: t(await uiLangItem.getValue()).menuTitle,
+    contexts: ['selection'],
+  });
+}
+
 export default defineBackground(() => {
-  browser.runtime.onInstalled.addListener(() => {
-    void browser.contextMenus.removeAll().then(() =>
-      browser.contextMenus.create({
-        id: MENU_ID,
-        title: 'Монгол руу орчуулах: "%s"',
-        contexts: ['selection'],
-      }),
-    );
+  browser.runtime.onInstalled.addListener(() => void createMenu());
+
+  // Change the menu text when the user changes the language in the popup.
+  uiLangItem.watch((lang) => {
+    void browser.contextMenus.update(MENU_ID, { title: t(lang).menuTitle });
   });
 
   browser.contextMenus.onClicked.addListener((info, tab) => {

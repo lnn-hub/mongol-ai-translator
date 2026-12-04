@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DOMAINS, type Domain } from '@mnt/shared';
+import { DOMAIN_IDS, type Domain } from '@mnt/shared';
 import { browser } from 'wxt/browser';
+import { type Lang, LANGS, t } from '@/lib/i18n';
 import { toggleTranslate } from '@/lib/inject';
 import { INACTIVE_STATUS, type PageStatus, type StatusMessage } from '@/lib/messages';
+import { shortcutKeys } from '@/lib/shortcut';
 import { statusText } from '@/lib/status';
-import { DISPLAY_MODES, type DisplayMode, displayModeItem, domainItem } from '@/lib/storage';
+import {
+  DISPLAY_MODE_IDS,
+  type DisplayMode,
+  displayModeItem,
+  domainItem,
+  uiLangItem,
+} from '@/lib/storage';
+
+const COMMAND = 'toggle-translate';
 
 async function activeTabId(): Promise<number | undefined> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -27,24 +37,39 @@ async function loadStatus(): Promise<PageStatus> {
   return id == null ? INACTIVE_STATUS : fetchStatus(id);
 }
 
+/** The shortcut the user really has (they can change it in Chrome). */
+async function loadShortcut(): Promise<string> {
+  const commands = await browser.commands.getAll();
+  return commands.find((c) => c.name === COMMAND)?.shortcut ?? '';
+}
+
 export function App() {
+  const [lang, setLang] = useState<Lang>('en');
   const [domain, setDomain] = useState<Domain>('general');
   const [mode, setMode] = useState<DisplayMode>('below');
   const [status, setStatus] = useState<PageStatus>(INACTIVE_STATUS);
+  const [shortcut, setShortcut] = useState('');
   const [error, setError] = useState('');
+  const m = t(lang);
 
   const refresh = useCallback(() => {
     void loadStatus().then(setStatus);
   }, []);
 
-  // Ask the page for its state now and every second while the popup is open.
+  // Load settings, then ask the page for its state every second while the popup is open.
   useEffect(() => {
+    void uiLangItem.getValue().then(setLang);
     void domainItem.getValue().then(setDomain);
     void displayModeItem.getValue().then(setMode);
+    void loadShortcut().then(setShortcut);
     refresh();
     const timer = setInterval(refresh, 1000);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   /** Runs the content script once (on/off), or twice to restart it with new settings. */
   async function toggle(times: 1 | 2) {
@@ -55,8 +80,14 @@ export function App() {
       for (let i = 0; i < times; i++) await toggleTranslate(id);
       refresh();
     } catch {
-      setError('Энэ хуудсыг орчуулах боломжгүй (жишээ нь chrome:// хуудас).');
+      setError(m.cannotTranslate);
     }
+  }
+
+  async function changeLang(value: Lang) {
+    setLang(value);
+    setError('');
+    await uiLangItem.setValue(value);
   }
 
   async function changeDomain(value: Domain) {
@@ -71,44 +102,76 @@ export function App() {
     if (status.active) await toggle(2);
   }
 
-  const line = statusText(status);
+  function openShortcutSettings() {
+    void browser.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  }
+
+  const line = statusText(status, lang);
   const pageError = status.active ? status.error : undefined;
+  const keys = shortcutKeys(shortcut);
 
   return (
     <main className="popup">
-      <h1>Mongol AI Translator</h1>
+      <header className="top">
+        <img src="/icon/32.png" alt="" width={20} height={20} />
+        <h1>{m.title}</h1>
+        <div className="lang" role="group" aria-label="Language">
+          {LANGS.map((l) => (
+            <button
+              key={l.id}
+              className={l.id === lang ? 'on' : ''}
+              aria-pressed={l.id === lang}
+              onClick={() => void changeLang(l.id)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </header>
 
       <label className="field">
-        <span>Орчуулгын төрөл</span>
+        <span>{m.domainLabel}</span>
         <select value={domain} onChange={(e) => void changeDomain(e.target.value as Domain)}>
-          {DOMAINS.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
+          {DOMAIN_IDS.map((id) => (
+            <option key={id} value={id}>
+              {m.domains[id]}
             </option>
           ))}
         </select>
       </label>
 
       <label className="field">
-        <span>Харуулах хэлбэр</span>
+        <span>{m.displayLabel}</span>
         <select value={mode} onChange={(e) => void changeMode(e.target.value as DisplayMode)}>
-          {DISPLAY_MODES.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
+          {DISPLAY_MODE_IDS.map((id) => (
+            <option key={id} value={id}>
+              {m.displayModes[id]}
             </option>
           ))}
         </select>
       </label>
 
       <button className={status.active ? 'secondary' : 'primary'} onClick={() => void toggle(1)}>
-        {status.active ? 'Орчуулгыг арилгах' : 'Энэ хуудсыг орчуулах'}
+        {status.active ? m.removeTranslation : m.translatePage}
       </button>
 
       {line && <p className="status">{line}</p>}
       {(error || pageError) && <p className="error">{error || pageError}</p>}
 
       <p className="hint">
-        Товчлол: <kbd>Alt</kbd> + <kbd>T</kbd>
+        {m.shortcut}:{' '}
+        {keys.length > 0
+          ? keys.map((k, i) => (
+              <span key={i}>
+                {i > 0 && ' + '}
+                <kbd>{k}</kbd>
+              </span>
+            ))
+          : m.shortcutNotSet}{' '}
+        ·{' '}
+        <button className="link" onClick={openShortcutSettings}>
+          {m.shortcutChange}
+        </button>
       </p>
     </main>
   );

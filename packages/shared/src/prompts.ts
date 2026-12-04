@@ -1,10 +1,7 @@
-export type Domain = 'general' | 'it' | 'formal';
+/** Translation styles. Their names for users live in the extension (i18n). */
+export const DOMAIN_IDS = ['general', 'it', 'formal'] as const;
 
-export const DOMAINS: { id: Domain; label: string }[] = [
-  { id: 'general', label: 'Энгийн / Мэдээ' },
-  { id: 'it', label: 'IT / Программчлал' },
-  { id: 'formal', label: 'Санхүү / Хууль / Анагаах' },
-];
+export type Domain = (typeof DOMAIN_IDS)[number];
 
 const BASE = `You are a professional translator into Mongolian (Cyrillic script).
 You receive a JSON array of text segments from one web page, in order.
@@ -27,7 +24,7 @@ const DOMAIN_RULES: Record<Domain, string> = {
 };
 
 export function isDomain(value: unknown): value is Domain {
-  return typeof value === 'string' && DOMAINS.some((d) => d.id === value);
+  return typeof value === 'string' && (DOMAIN_IDS as readonly string[]).includes(value);
 }
 
 export function systemPrompt(domain: Domain): string {

@@ -15,7 +15,8 @@ packages/
 
 How it works:
 
-1. The user clicks "Translate" in the popup (or presses `Alt+T`).
+1. The user clicks "Translate" in the popup, or presses `Alt+Shift+M` (`Option+Shift+M` on Mac).
+   Selected text can also be translated from the right-click menu.
 2. The content script finds readable text blocks (paragraphs, headings, list items)
    and skips menus, headers, footers and code.
 3. Only blocks the user can see are sent (IntersectionObserver), in small batches.

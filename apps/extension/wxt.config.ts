@@ -21,7 +21,8 @@ export default defineConfig({
     },
     commands: {
       'toggle-translate': {
-        suggested_key: { default: 'Alt+T' },
+        // Option+Shift+M on Mac. Free in Chrome on Windows, Mac and Linux.
+        suggested_key: { default: 'Alt+Shift+M', mac: 'Alt+Shift+M' },
         description: 'Translate this page / remove translation',
       },
     },

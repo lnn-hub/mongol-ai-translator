@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DOMAINS, isDomain, systemPrompt } from './prompts';
+import { DOMAIN_IDS, isDomain, systemPrompt } from './prompts';
 
 describe('systemPrompt', () => {
   it('always asks for Mongolian Cyrillic and a JSON array', () => {
-    for (const { id } of DOMAINS) {
+    for (const id of DOMAIN_IDS) {
       const p = systemPrompt(id);
       expect(p).toContain('Mongolian (Cyrillic script)');
       expect(p).toContain('JSON array');

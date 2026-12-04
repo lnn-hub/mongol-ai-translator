@@ -1,7 +1,17 @@
-export type BubbleState =
+/** Texts of the card, in the user's language. */
+export interface BubbleLabels {
+  title: string;
+  loading: string;
+  copy: string;
+  copied: string;
+  close: string;
+}
+
+export type BubbleState = { labels: BubbleLabels } & (
   | { status: 'loading'; original: string }
   | { status: 'done'; original: string; text: string }
-  | { status: 'error'; original: string; text: string };
+  | { status: 'error'; original: string; text: string }
+);
 
 /**
  * Shows a small card with the translation next to the selected text.
@@ -72,18 +82,23 @@ export function showBubble(state: BubbleState): void {
         .text.error { color: #f87171; }
       }
     </style>
-    <div class="card" role="dialog" aria-label="Монгол орчуулга">
+    <div class="card" role="dialog">
       <div class="head">
-        <span class="title">Монгол орчуулга</span>
-        <button class="close" aria-label="Хаах">×</button>
+        <span class="title"></span>
+        <button class="close">×</button>
       </div>
       <div class="text"></div>
-      <div class="foot" hidden><button class="copy">Хуулах</button></div>
+      <div class="foot" hidden><button class="copy"></button></div>
     </div>`;
+  const L = state.labels;
+  root.querySelector('.card')!.setAttribute('aria-label', L.title);
+  root.querySelector('.title')!.textContent = L.title;
+  root.querySelector('.close')!.setAttribute('aria-label', L.close);
+  root.querySelector('.copy')!.textContent = L.copy;
 
   const textEl = root.querySelector<HTMLElement>('.text')!;
   if (state.status === 'loading') {
-    textEl.textContent = 'Орчуулж байна…';
+    textEl.textContent = L.loading;
     textEl.classList.add('loading');
   } else {
     textEl.textContent = state.text;
@@ -96,7 +111,7 @@ export function showBubble(state: BubbleState): void {
     foot.hidden = false;
     copy.addEventListener('click', () => {
       void navigator.clipboard?.writeText(state.text).then(() => {
-        copy.textContent = 'Хуулсан';
+        copy.textContent = L.copied;
       });
     });
   }

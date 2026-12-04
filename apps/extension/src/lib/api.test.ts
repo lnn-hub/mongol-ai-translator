@@ -14,14 +14,14 @@ describe('translate', () => {
     expect(JSON.parse(init.body as string)).toEqual({ texts: ['Hello'], domain: 'it' });
   });
 
-  it('shows a Mongolian message for known error codes', async () => {
+  it('gives the server error code and HTTP status', async () => {
     const fetchFn = vi.fn(async () =>
       json({ error: { code: 'RATE_LIMITED', message: 'Too many' } }, 429),
     );
     const err = await translate(['a'], 'general', { fetchFn }).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('RATE_LIMITED');
-    expect(err.message).toContain('Хэт олон хүсэлт');
+    expect(err.status).toBe(429);
   });
 
   it('reports network errors', async () => {
