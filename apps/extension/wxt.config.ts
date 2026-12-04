@@ -11,6 +11,14 @@ export default defineConfig({
     description: 'AI translation to Mongolian, shown under each paragraph.',
     permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
     host_permissions: [`${new URL(apiUrl).origin}/*`],
+    action: {
+      default_icon: {
+        16: 'icon/16.png',
+        32: 'icon/32.png',
+        48: 'icon/48.png',
+        128: 'icon/128.png',
+      },
+    },
     commands: {
       'toggle-translate': {
         suggested_key: { default: 'Alt+T' },

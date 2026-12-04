@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs><clipPath id="c"><rect x="4" y="4" width="120" height="120" rx="28"/></clipPath></defs>
+  <g clip-path="url(#c)">
+    <rect width="128" height="128" fill="#C4272F"/>
+    <rect x="43" width="42" height="128" fill="#015197"/>
+  </g>
+  <path d="M24 24 h80 a12 12 0 0 1 12 12 v46 a12 12 0 0 1 -12 12 h-42 l-18 16 v-16 h-20 a12 12 0 0 1 -12 -12 v-46 a12 12 0 0 1 12 -12z" fill="#015197" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+  <text x="64" y="76" text-anchor="middle" font-family="Helvetica Neue, Arial, sans-serif" font-weight="800" font-size="48" fill="#F9CF02" letter-spacing="0">MN</text>
+</svg>
